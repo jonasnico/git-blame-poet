@@ -24,6 +24,11 @@ export GOOGLE_API_KEY=...
 export OPENAI_API_KEY=sk-...
 ```
 
+**Ollama** (free & 100% local — no API key needed):
+```bash
+ollama pull gemma4
+```
+
 ## Usage
 
 Both `git-blame-poet` and the shorter `gbp` command are installed. `gbp` is the recommended shortcut:
@@ -47,6 +52,9 @@ gbp -p openai -m gpt-4o app/routes.py
 # Pipe existing blame output
 git blame src/index.ts | gbp
 
+# Free & offline via local Ollama
+gbp -p ollama src/main.py
+
 # Plain text output (no colors)
 gbp --raw src/main.py
 ```
@@ -66,10 +74,11 @@ List all styles: `gbp --list-styles`
 
 ## Providers
 
-| Provider | Flag            | Default model           | Env var          |
-|----------|-----------------|-------------------------|------------------|
-| `gemini` | `-p gemini`     | `gemini-3-flash-preview`| `GOOGLE_API_KEY` |
-| `openai` | `-p openai`     | `gpt-4o-mini`           | `OPENAI_API_KEY` |
+| Provider | Flag            | Default model      | Auth / Env var                |
+|----------|-----------------|--------------------|-------------------------------|
+| `gemini` | `-p gemini`     | `gemini-3.8-flash` | `GOOGLE_API_KEY`              |
+| `openai` | `-p openai`     | `gpt-5.4-mini`     | `OPENAI_API_KEY`              |
+| `ollama` | `-p ollama`     | `gemma4`           | None (optional `OLLAMA_HOST`) |
 
 Default provider is **Gemini**.
 
@@ -78,10 +87,11 @@ Default provider is **Gemini**.
 ```
 -s, --style     Narrative style (default: shakespeare)
 -r, --revision  Git revision to blame against
--p, --provider  LLM provider: gemini or openai (default: gemini)
+-p, --provider  LLM provider: gemini, openai, or ollama (default: gemini)
 -m, --model     Model override (defaults to provider's recommended model)
 --list-styles   Show available styles
 --raw           Plain text output
+--version       Show version and exit
 -h, --help      Show help
 ```
 

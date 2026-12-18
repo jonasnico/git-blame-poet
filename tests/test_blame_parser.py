@@ -1,6 +1,11 @@
 """Tests for the blame parser."""
 
-from git_blame_poet.blame_parser import parse_blame_text
+import subprocess
+from unittest.mock import patch
+
+import pytest
+
+from git_blame_poet.blame_parser import BlameError, parse_blame_text, run_git_blame
 
 SAMPLE_BLAME = """\
 a1b2c3d4 (Alice Smith  2025-11-03 14:22:01 +0100  1) def hello():
@@ -46,3 +51,32 @@ def test_empty_input():
     result = parse_blame_text("", "empty.py")
     assert len(result.lines) == 0
     assert result.authors == []
+
+
+def test_parse_renamed_file_and_special_commits():
+    blame_text = """\
+^a1b2c3d src/old_name.py (Alice (Bot) 2024-01-02 10:00:00 +0000 1) import os
+00000000 (Not Committed Yet 2026-05-01 12:30:00 +0200 2) x = 1
+"""
+    result = parse_blame_text(blame_text, "src/new_name.py")
+    assert len(result.lines) == 2
+    assert result.lines[0].commit == "^a1b2c3d"
+    assert result.lines[0].author == "Alice (Bot)"
+    assert result.lines[0].content.strip() == "import os"
+    assert result.lines[1].commit == "00000000"
+    assert result.lines[1].author == "Not Committed Yet"
+
+
+def test_run_git_blame_missing_git():
+    with patch("subprocess.run", side_effect=FileNotFoundError):
+        with pytest.raises(BlameError, match="not installed"):
+            run_git_blame("foo.py")
+
+
+def test_run_git_blame_called_process_error():
+    err = subprocess.CalledProcessError(
+        128, ["git", "blame"], stderr="fatal: no such path"
+    )
+    with patch("subprocess.run", side_effect=err):
+        with pytest.raises(BlameError, match="no such path"):
+            run_git_blame("missing.py")

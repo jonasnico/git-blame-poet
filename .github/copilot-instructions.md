@@ -14,8 +14,8 @@ Use the same commands CI uses:
 | --- | --- |
 | Run tests | `pytest tests/ -v` |
 | Run a single test | `pytest tests/test_blame_parser.py -k test_summary -v` |
-| Check formatting | `ruff format --check src/` |
-| Lint | `ruff check src/` |
+| Check formatting | `ruff format --check src/ tests/` |
+| Lint | `ruff check src/ tests/` |
 | Type-check | `mypy src/ --ignore-missing-imports` |
 | Build package | `python -m build` |
 
@@ -39,6 +39,6 @@ The normal flow is:
 - Style and provider definitions are centralized dictionaries in `poet.py` (`STYLES`, `PROVIDERS`) and are reused by the CLI for Click choices, defaults, labels, and setup guidance. When adding a style or provider, update those registries instead of duplicating metadata elsewhere.
 - Defaults are intentionally mirrored across README and code: `DEFAULT_STYLE = "shakespeare"` and `DEFAULT_PROVIDER = "gemini"`. Keep docs and Click defaults aligned with those constants.
 - `parse_blame_text()` is deliberately tolerant: it skips non-matching lines instead of failing. Tests in `tests/test_blame_parser.py` focus on parsed structure and summary behavior, so parser changes should preserve that fault-tolerant behavior unless the tests are updated with intent.
-- `run_git_blame()` exits the process on shelling/parsing failures instead of raising rich domain exceptions. If you change that contract, you will also need to update CLI error handling.
+- `run_git_blame()` raises `BlameError` on shelling failures, and `cli.py` catches it to print errors to `stderr` (`err_console`) and exit non-zero.
 - `--raw` is the switch between plain stdout and Rich formatting. Non-raw mode prints the banner, status text, and final Rich panel; raw mode should stay clean for piping or scripting.
 - Provider authentication is implicit through SDK defaults plus the env vars documented in README and `PROVIDERS`: `GOOGLE_API_KEY` for Gemini and `OPENAI_API_KEY` for OpenAI.

@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import re
 import subprocess
-import sys
 from dataclasses import dataclass, field
+
+
+class BlameError(RuntimeError):
+    """Raised when running git blame fails."""
 
 
 @dataclass
@@ -42,9 +45,10 @@ class BlameResult:
 
 
 # Standard `git blame` line pattern:
-#   ^hash (author date line) content
+#   ^hash [optional original/path] (author date line) content
 _BLAME_RE = re.compile(
     r"^(?P<commit>[0-9a-f^]+)\s+"
+    r"(?:[^(\n]+\s+)?"
     r"\((?P<author>.+?)\s+"
     r"(?P<date>\d{4}-\d{2}-\d{2})\s+"
     r"(?:\d{2}:\d{2}:\d{2}\s+[+-]?\d{4}\s+)?"
@@ -82,11 +86,10 @@ def run_git_blame(file_path: str, revision: str | None = None) -> BlameResult:
 
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    except FileNotFoundError:
-        print("Error: 'git' is not installed or not in PATH.", file=sys.stderr)
-        sys.exit(1)
+    except FileNotFoundError as exc:
+        raise BlameError("'git' is not installed or not in PATH.") from exc
     except subprocess.CalledProcessError as exc:
-        print(f"Error running git blame:\n{exc.stderr.strip()}", file=sys.stderr)
-        sys.exit(1)
+        detail = exc.stderr.strip() or str(exc)
+        raise BlameError(f"Error running git blame:\n{detail}") from exc
 
     return parse_blame_text(proc.stdout, file_path=file_path)

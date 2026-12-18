@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from google import genai
-from openai import OpenAI
-from openai.types.chat import (
-    ChatCompletionSystemMessageParam,
-    ChatCompletionUserMessageParam,
-)
+import os
 
 from git_blame_poet.blame_parser import BlameResult
 
@@ -73,25 +68,48 @@ STYLES = {
 
 DEFAULT_STYLE = "shakespeare"
 
+MAX_LINES_PER_AUTHOR = 30
+MAX_TOTAL_PROMPT_LINES = 180
+
+
+def _sample_evenly(items: list[str], limit: int) -> list[str]:
+    """Select up to `limit` items spread evenly across the list."""
+    if len(items) <= limit:
+        return items
+    if limit <= 1:
+        return items[:limit]
+    step = (len(items) - 1) / (limit - 1)
+    return [items[round(i * step)] for i in range(limit)]
+
 
 def _format_blame_for_prompt(blame: BlameResult) -> str:
     """Condense blame data into an LLM-friendly summary."""
     lines: list[str] = [f"File: {blame.file_path}", f"Stats: {blame.summary()}", ""]
 
-    # Group by author for a cleaner narrative seed
+    # Group non-blank lines by author for a cleaner narrative seed
     by_author: dict[str, list[str]] = {}
     for bl in blame.lines:
+        stripped = bl.content.strip()
+        if not stripped:
+            continue
         by_author.setdefault(bl.author, []).append(
-            f"  L{bl.line_number} ({bl.date}, {bl.commit[:8]}): {bl.content.strip()}"
+            f"  L{bl.line_number} ({bl.date}, {bl.commit[:8]}): {stripped}"
         )
+
+    if not by_author:
+        return "\n".join(lines)
+
+    per_author_limit = max(
+        1, min(MAX_LINES_PER_AUTHOR, MAX_TOTAL_PROMPT_LINES // len(by_author))
+    )
 
     for author, contributions in by_author.items():
         lines.append(f"Author: {author}")
-        # Limit per-author lines to keep the prompt reasonable
-        for c in contributions[:30]:
-            lines.append(c)
-        if len(contributions) > 30:
-            lines.append(f"  ... and {len(contributions) - 30} more lines")
+        sampled = _sample_evenly(contributions, per_author_limit)
+        lines.extend(sampled)
+        omitted = len(contributions) - len(sampled)
+        if omitted > 0:
+            lines.append(f"  ... and {omitted} more lines")
         lines.append("")
 
     return "\n".join(lines)
@@ -100,17 +118,36 @@ def _format_blame_for_prompt(blame: BlameResult) -> str:
 PROVIDERS = {
     "openai": {
         "label": "OpenAI",
-        "default_model": "gpt-4o-mini",
+        "default_model": "gpt-5.4-mini",
         "env_var": "OPENAI_API_KEY",
+        "setup_hint": "export OPENAI_API_KEY=...",
     },
     "gemini": {
         "label": "Google Gemini",
-        "default_model": "gemini-3-flash-preview",
+        "default_model": "gemini-3.8-flash",
         "env_var": "GOOGLE_API_KEY",
+        "setup_hint": "export GOOGLE_API_KEY=...",
+    },
+    "ollama": {
+        "label": "Ollama (local)",
+        "default_model": "gemma4",
+        "env_var": "OLLAMA_HOST",
+        "setup_hint": "ollama serve && ollama pull gemma4",
     },
 }
 
 DEFAULT_PROVIDER = "gemini"
+
+
+def _ollama_base_url() -> str:
+    """Build the OpenAI-compatible base URL for a local Ollama server."""
+    host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").strip()
+    if not host.startswith(("http://", "https://")):
+        host = f"http://{host}"
+    host = host.rstrip("/")
+    if not host.endswith("/v1"):
+        host = f"{host}/v1"
+    return host
 
 
 def dramatize(
@@ -120,7 +157,11 @@ def dramatize(
     model: str | None = None,
 ) -> str:
     """Send blame data to an LLM and return a dramatic narrative."""
-    style_cfg = STYLES.get(style, STYLES[DEFAULT_STYLE])
+    normalized_provider = provider.lower()
+    if normalized_provider not in PROVIDERS:
+        raise ValueError(f"Unknown provider: {provider!r}")
+
+    style_cfg = STYLES.get(style.lower(), STYLES[DEFAULT_STYLE])
     system_prompt = (
         f"{style_cfg['instruction']}\n\n"
         "Rules:\n"
@@ -136,36 +177,57 @@ def dramatize(
         f"{_format_blame_for_prompt(blame)}"
     )
 
-    provider_cfg = PROVIDERS[provider]
+    provider_cfg = PROVIDERS[normalized_provider]
     resolved_model = model or provider_cfg["default_model"]
 
-    if provider == "gemini":
+    if normalized_provider == "gemini":
         return _call_gemini(system_prompt, user_prompt, resolved_model)
+    if normalized_provider == "ollama":
+        return _call_openai(
+            system_prompt,
+            user_prompt,
+            resolved_model,
+            api_key="ollama",
+            base_url=_ollama_base_url(),
+        )
     return _call_openai(system_prompt, user_prompt, resolved_model)
 
 
-def _call_openai(system_prompt: str, user_prompt: str, model: str) -> str:
-    client = OpenAI()
+def _call_openai(
+    system_prompt: str,
+    user_prompt: str,
+    model: str,
+    *,
+    api_key: str | None = None,
+    base_url: str | None = None,
+) -> str:
+    from openai import OpenAI
+    from openai.types.chat import (
+        ChatCompletionSystemMessageParam,
+        ChatCompletionUserMessageParam,
+    )
+
+    client = OpenAI(api_key=api_key, base_url=base_url)
     response = client.chat.completions.create(
         model=model,
         messages=[
             ChatCompletionSystemMessageParam(role="system", content=system_prompt),
             ChatCompletionUserMessageParam(role="user", content=user_prompt),
         ],
-        temperature=1.0,
-        max_tokens=1500,
+        max_completion_tokens=4096,
     )
     return response.choices[0].message.content or "(The muse was silent.)"
 
 
 def _call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
+    from google import genai
+
     client = genai.Client()
     response = client.models.generate_content(
         model=model,
         config=genai.types.GenerateContentConfig(
             system_instruction=system_prompt,
-            temperature=1.0,
-            max_output_tokens=1500,
+            max_output_tokens=4096,
         ),
         contents=user_prompt,
     )

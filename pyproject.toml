@@ -7,7 +7,7 @@ name = "git-blame-poet"
 version = "1.0.0"
 description = "Turn git blame into dramatic literary narratives 🎭"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = "MIT"
 keywords = ["git", "blame", "poetry", "cli", "fun", "nerdy"]
 classifiers = [
@@ -34,13 +34,21 @@ packages = ["src/git_blame_poet"]
 [project.urls]
 Repository = "https://github.com/jonasnico/git-blame-poet"
 
+[dependency-groups]
+dev = [
+    "build",
+    "mypy",
+    "pytest",
+    "ruff",
+]
+
 [tool.ruff]
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true

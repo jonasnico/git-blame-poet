@@ -9,7 +9,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 
-from git_blame_poet.blame_parser import parse_blame_text, run_git_blame
+from git_blame_poet import __version__
+from git_blame_poet.blame_parser import BlameError, parse_blame_text, run_git_blame
 from git_blame_poet.poet import (
     DEFAULT_PROVIDER,
     DEFAULT_STYLE,
@@ -19,6 +20,7 @@ from git_blame_poet.poet import (
 )
 
 console = Console()
+err_console = Console(stderr=True)
 
 BANNER = r"""
    __ _ (_) | |        | |  | |                                                     | |
@@ -43,7 +45,23 @@ def _show_styles() -> None:
     console.print()
 
 
+def _is_auth_error(error_msg: str) -> bool:
+    lowered = error_msg.lower()
+    return any(
+        token in lowered
+        for token in (
+            "api_key",
+            "api key",
+            "missing key",
+            "auth",
+            "unauthorized",
+            "permission_denied",
+        )
+    )
+
+
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.version_option(version=__version__, prog_name="git-blame-poet")
 @click.argument("file", required=False)
 @click.option(
     "-s",
@@ -122,12 +140,16 @@ def main(
         blame_text = sys.stdin.read()
         blame = parse_blame_text(blame_text)
         if not blame.lines:
-            console.print("[red]Could not parse any blame lines from stdin.[/red]")
+            err_console.print("[red]Could not parse any blame lines from stdin.[/red]")
             raise SystemExit(1)
     else:
-        blame = run_git_blame(file, revision=revision)
+        try:
+            blame = run_git_blame(file, revision=revision)
+        except BlameError as exc:
+            err_console.print(f"[red]Error:[/red] {exc}")
+            raise SystemExit(1)
         if not blame.lines:
-            console.print(f"[red]No blame data for '{file}'.[/red]")
+            err_console.print(f"[red]No blame data for '{file}'.[/red]")
             raise SystemExit(1)
 
     style_cfg = STYLES[style]
@@ -147,13 +169,19 @@ def main(
         narrative = dramatize(blame, style=style, provider=provider, model=model)
     except Exception as exc:
         error_msg = str(exc)
-        if "api_key" in error_msg.lower() or "auth" in error_msg.lower():
-            console.print(
-                f"[red]Error:[/red] {provider_cfg['label']} API key not found.\n"
-                f"Set it with: [cyan]export {provider_cfg['env_var']}=...[/cyan]"
+        if _is_auth_error(error_msg):
+            err_console.print(
+                f"[red]Error:[/red] {provider_cfg['label']} "
+                "credentials missing or invalid.\n"
+                f"Setup: [cyan]{provider_cfg['setup_hint']}[/cyan]"
+            )
+        elif provider == "ollama" and "connection" in error_msg.lower():
+            err_console.print(
+                "[red]Error:[/red] Could not connect to Ollama.\n"
+                f"Make sure it is running: [cyan]{provider_cfg['setup_hint']}[/cyan]"
             )
         else:
-            console.print(f"[red]Error from LLM:[/red] {error_msg}")
+            err_console.print(f"[red]Error from LLM:[/red] {error_msg}")
         raise SystemExit(1)
 
     if raw:
