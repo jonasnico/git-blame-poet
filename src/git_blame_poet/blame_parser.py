@@ -24,6 +24,9 @@ class BlameLine:
 class BlameResult:
     file_path: str
     lines: list[BlameLine] = field(default_factory=list)
+    source_type: str = "blame"
+    file_excerpt: list[str] = field(default_factory=list)
+    is_private: bool = False
 
     @property
     def authors(self) -> list[str]:
@@ -38,6 +41,11 @@ class BlameResult:
         n = len(self.lines)
         a = len(self.authors)
         c = self.commit_count
+        if self.source_type == "commits":
+            return (
+                f"{c} commit{'s' if c != 1 else ''}, "
+                f"{a} author{'s' if a != 1 else ''} (commit history)"
+            )
         return (
             f"{n} lines, {a} author{'s' if a != 1 else ''}, "
             f"{c} commit{'s' if c != 1 else ''}"
@@ -78,6 +86,9 @@ def parse_blame_text(text: str, file_path: str = "<stdin>") -> BlameResult:
 
 def run_git_blame(file_path: str, revision: str | None = None) -> BlameResult:
     """Run `git blame` on a file and return structured data."""
+    if revision and revision.startswith("-"):
+        raise BlameError(f"Invalid git revision: {revision!r}")
+
     cmd = ["git", "blame", "--date=iso"]
     if revision:
         cmd.append(revision)

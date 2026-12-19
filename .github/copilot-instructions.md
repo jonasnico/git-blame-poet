@@ -37,7 +37,7 @@ The normal flow is:
 
 - Keep presentation logic in `cli.py` and provider/prompt logic in `poet.py`. The CLI should decide how output is shown; `poet.py` should only return the narrative string.
 - Style and provider definitions are centralized dictionaries in `poet.py` (`STYLES`, `PROVIDERS`) and are reused by the CLI for Click choices, defaults, labels, and setup guidance. When adding a style or provider, update those registries instead of duplicating metadata elsewhere.
-- Defaults are intentionally mirrored across README and code: `DEFAULT_STYLE = "shakespeare"` and `DEFAULT_PROVIDER = "gemini"`. Keep docs and Click defaults aligned with those constants.
+- Defaults are intentionally mirrored across README and code: `DEFAULT_STYLE = "shakespeare"` and `DEFAULT_PROVIDER = "ollama"`. Keep docs and Click defaults aligned with those constants.
 - `parse_blame_text()` is deliberately tolerant: it skips non-matching lines instead of failing. Tests in `tests/test_blame_parser.py` focus on parsed structure and summary behavior, so parser changes should preserve that fault-tolerant behavior unless the tests are updated with intent.
 - `run_git_blame()` raises `BlameError` on shelling failures, and `cli.py` catches it to print errors to `stderr` (`err_console`) and exit non-zero.
 - `--raw` is the switch between plain stdout and Rich formatting. Non-raw mode prints the banner, status text, and final Rich panel; raw mode should stay clean for piping or scripting.

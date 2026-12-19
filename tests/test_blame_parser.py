@@ -67,6 +67,11 @@ def test_parse_renamed_file_and_special_commits():
     assert result.lines[1].author == "Not Committed Yet"
 
 
+def test_run_git_blame_rejects_option_like_revision():
+    with pytest.raises(BlameError, match="Invalid git revision"):
+        run_git_blame("src/main.py", revision="--output=/tmp/pwn")
+
+
 def test_run_git_blame_missing_git():
     with patch("subprocess.run", side_effect=FileNotFoundError):
         with pytest.raises(BlameError, match="not installed"):

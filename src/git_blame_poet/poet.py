@@ -2,71 +2,76 @@
 
 from __future__ import annotations
 
+import json
 import os
+import urllib.error
+import urllib.request
 
 from git_blame_poet.blame_parser import BlameResult
 
 STYLES = {
     "shakespeare": {
-        "label": "🎭 Shakespearean Tragedy",
+        "label": "Shakespearean Tragedy",
         "instruction": (
-            "You are William Shakespeare. Rewrite this git blame as a dramatic "
-            "five-act tragedy in iambic pentameter. Each author is a character in "
-            "the play. Commits are plot points. Merge conflicts are betrayals. "
-            "Deleted lines are deaths. The CI pipeline is fate itself."
+            "Write as William Shakespeare in blank verse (2 short stanzas). "
+            "Treat authors as tragic rivals and commits as fateful turns."
         ),
     },
-    "noir": {
-        "label": "🕵️ Film Noir Detective",
+    "ramsay": {
+        "label": "Gordon Ramsay",
         "instruction": (
-            "You are a hard-boiled 1940s detective narrating a case. Each author "
-            "is a suspect. Each commit is a clue. The codebase is a crime scene. "
-            "Use moody metaphors about rain, shadows, and broken promises. "
-            "The linter warnings are red herrings. The real culprit? Technical debt."
-        ),
-    },
-    "soap": {
-        "label": "📺 Soap Opera",
-        "instruction": (
-            "You are a melodramatic soap opera narrator. Each author is a character "
-            "with secret motivations and forbidden desires. Commits are dramatic "
-            "reveals. Merge conflicts are love triangles. Reverted commits are "
-            "characters returning from the dead. Every refactor is a betrayal."
-        ),
-    },
-    "epic": {
-        "label": "⚔️ Epic Fantasy",
-        "instruction": (
-            "You are a fantasy narrator in the style of Tolkien. Each author is a "
-            "warrior or wizard. The codebase is a mystical realm. Commits are quests. "
-            "Bug fixes are battles against dark forces. The main branch is the throne. "
-            "Feature branches are expeditions into uncharted lands. Deprecation "
-            "warnings are ancient prophecies."
+            "Write as Gordon Ramsay inspecting a disastrous kitchen (2 short, "
+            "explosive paragraphs). Roast the commits, refactors, and code "
+            "choices like undercooked dishes."
         ),
     },
     "nature": {
-        "label": "🐧 Nature Documentary",
+        "label": "Nature Documentary",
         "instruction": (
-            "You are Sir David Attenborough narrating a nature documentary. Each "
-            "author is a different species of developer in their natural habitat. "
-            "Commits are mating rituals, territorial displays, or migration patterns. "
-            "Code reviews are predator–prey dynamics. The IDE is the ecosystem. "
-            "Speak with quiet wonder and British understatement."
+            "Write as Sir David Attenborough narrating a wildlife documentary "
+            "(2 short paragraphs). Observe the authors as curious species in "
+            "their native repository with quiet British wonder."
         ),
     },
-    "horror": {
-        "label": "👻 Horror Story",
+    "truecrime": {
+        "label": "True Crime Podcast",
         "instruction": (
-            "You are a horror narrator. The codebase is a haunted house. Each "
-            "author unknowingly left behind cursed artifacts (their code). Old "
-            "commits whisper from the git log. TODO comments are warnings from "
-            "the dead. The legacy code in the basement must never be refactored — "
-            "for it holds an ancient evil. The build fails at midnight."
+            "Write as a hushed true-crime podcast host (2 short paragraphs) "
+            "reconstructing a suspicious timeline from dates, commit hashes, "
+            "and edits."
+        ),
+    },
+    "sports": {
+        "label": "Sports Commentary",
+        "instruction": (
+            "Write as an excitable live sports broadcaster (2 short paragraphs) "
+            "calling play-by-play as authors ship commits, refactor, and dodge "
+            "bugs."
+        ),
+    },
+    "haiku": {
+        "label": "Haiku Sequence",
+        "instruction": (
+            "Write 3 or 4 linked haikus (5-7-5 syllables) chronicling this "
+            "file's commit history, authors, and code changes."
         ),
     },
 }
 
 DEFAULT_STYLE = "shakespeare"
+
+
+def resolve_style(style: str) -> tuple[str, str]:
+    """Return (display_label, instruction) for a preset key or custom voice."""
+    cleaned = style.strip()
+    if not cleaned:
+        cfg = STYLES[DEFAULT_STYLE]
+        return cfg["label"], cfg["instruction"]
+    preset = STYLES.get(cleaned.lower())
+    if preset is not None:
+        return preset["label"], preset["instruction"]
+    return f"Custom: {cleaned}", f"Write in the voice and style of: {cleaned}."
+
 
 MAX_LINES_PER_AUTHOR = 30
 MAX_TOTAL_PROMPT_LINES = 180
@@ -86,15 +91,19 @@ def _format_blame_for_prompt(blame: BlameResult) -> str:
     """Condense blame data into an LLM-friendly summary."""
     lines: list[str] = [f"File: {blame.file_path}", f"Stats: {blame.summary()}", ""]
 
-    # Group non-blank lines by author for a cleaner narrative seed
+    # Group non-blank entries by author for a cleaner narrative seed
+    is_commits = blame.source_type == "commits"
     by_author: dict[str, list[str]] = {}
     for bl in blame.lines:
         stripped = bl.content.strip()
         if not stripped:
             continue
-        by_author.setdefault(bl.author, []).append(
-            f"  L{bl.line_number} ({bl.date}, {bl.commit[:8]}): {stripped}"
+        entry = (
+            f"  Commit {bl.commit[:8]} ({bl.date}): {stripped}"
+            if is_commits
+            else f"  L{bl.line_number} ({bl.date}, {bl.commit[:8]}): {stripped}"
         )
+        by_author.setdefault(bl.author, []).append(entry)
 
     if not by_author:
         return "\n".join(lines)
@@ -103,24 +112,34 @@ def _format_blame_for_prompt(blame: BlameResult) -> str:
         1, min(MAX_LINES_PER_AUTHOR, MAX_TOTAL_PROMPT_LINES // len(by_author))
     )
 
+    unit = "commits" if is_commits else "lines"
     for author, contributions in by_author.items():
         lines.append(f"Author: {author}")
         sampled = _sample_evenly(contributions, per_author_limit)
         lines.extend(sampled)
         omitted = len(contributions) - len(sampled)
         if omitted > 0:
-            lines.append(f"  ... and {omitted} more lines")
+            lines.append(f"  ... and {omitted} more {unit}")
+        lines.append("")
+
+    if blame.file_excerpt:
+        lines.append("Current file excerpt (not attributed per line):")
+        for line in blame.file_excerpt:
+            lines.append(f"  {line}")
         lines.append("")
 
     return "\n".join(lines)
 
 
 PROVIDERS = {
-    "openai": {
-        "label": "OpenAI",
-        "default_model": "gpt-5.4-mini",
-        "env_var": "OPENAI_API_KEY",
-        "setup_hint": "export OPENAI_API_KEY=...",
+    "ollama": {
+        "label": "Ollama (local)",
+        "default_model": "gemma4",
+        "env_var": "OLLAMA_HOST",
+        "setup_hint": (
+            "Start Ollama (or run `ollama serve` in another terminal), "
+            "then: ollama pull gemma4"
+        ),
     },
     "gemini": {
         "label": "Google Gemini",
@@ -128,15 +147,15 @@ PROVIDERS = {
         "env_var": "GOOGLE_API_KEY",
         "setup_hint": "export GOOGLE_API_KEY=...",
     },
-    "ollama": {
-        "label": "Ollama (local)",
-        "default_model": "gemma4",
-        "env_var": "OLLAMA_HOST",
-        "setup_hint": "ollama serve && ollama pull gemma4",
+    "openai": {
+        "label": "OpenAI",
+        "default_model": "gpt-5.4-mini",
+        "env_var": "OPENAI_API_KEY",
+        "setup_hint": "export OPENAI_API_KEY=...",
     },
 }
 
-DEFAULT_PROVIDER = "gemini"
+DEFAULT_PROVIDER = "ollama"
 
 
 def _ollama_base_url() -> str:
@@ -161,36 +180,63 @@ def dramatize(
     if normalized_provider not in PROVIDERS:
         raise ValueError(f"Unknown provider: {provider!r}")
 
-    style_cfg = STYLES.get(style.lower(), STYLES[DEFAULT_STYLE])
+    _, instruction = resolve_style(style)
     system_prompt = (
-        f"{style_cfg['instruction']}\n\n"
-        "Rules:\n"
-        "- Keep it under 600 words.\n"
-        "- Reference real author names, dates, and commit hashes from the data.\n"
-        "- Be funny, creative, and over-the-top dramatic.\n"
-        "- Use the actual code content for comedic effect where possible.\n"
-        "- End with a moral or dramatic cliffhanger.\n"
+        f"{instruction}\n\n"
+        "Stay completely in character and keep it brief.\n"
+        "Weave in the real author names, dates, commit hashes, and "
+        "commit messages for comedic drama.\n"
+        "Jump straight into the performance and end on a punchy closing line.\n"
     )
 
     user_prompt = (
-        "Here is the git blame data. Turn it into a dramatic narrative:\n\n"
+        "Turn this git blame history into the requested piece:\n\n"
         f"{_format_blame_for_prompt(blame)}"
     )
 
     provider_cfg = PROVIDERS[normalized_provider]
     resolved_model = model or provider_cfg["default_model"]
 
+    if normalized_provider == "ollama":
+        return _call_ollama(system_prompt, user_prompt, resolved_model)
     if normalized_provider == "gemini":
         return _call_gemini(system_prompt, user_prompt, resolved_model)
-    if normalized_provider == "ollama":
-        return _call_openai(
-            system_prompt,
-            user_prompt,
-            resolved_model,
-            api_key="ollama",
-            base_url=_ollama_base_url(),
-        )
     return _call_openai(system_prompt, user_prompt, resolved_model)
+
+
+def _call_ollama(system_prompt: str, user_prompt: str, model: str) -> str:
+    """Call a local Ollama server via its OpenAI-compatible HTTP endpoint."""
+    url = f"{_ollama_base_url()}/chat/completions"
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+        }
+    ).encode("utf-8")
+
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"Ollama HTTP {exc.code}: {body or exc.reason}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Connection error: {exc.reason}") from exc
+
+    choices = data.get("choices") or []
+    if not choices:
+        return "(The muse was silent.)"
+    content = (choices[0].get("message") or {}).get("content")
+    return str(content) if content else "(The muse was silent.)"
 
 
 def _call_openai(
@@ -201,11 +247,17 @@ def _call_openai(
     api_key: str | None = None,
     base_url: str | None = None,
 ) -> str:
-    from openai import OpenAI
-    from openai.types.chat import (
-        ChatCompletionSystemMessageParam,
-        ChatCompletionUserMessageParam,
-    )
+    try:
+        from openai import OpenAI
+        from openai.types.chat import (
+            ChatCompletionSystemMessageParam,
+            ChatCompletionUserMessageParam,
+        )
+    except ImportError as exc:
+        raise RuntimeError(
+            "OpenAI support requires the optional extra: "
+            'pip install "git-blame-poet[openai]"'
+        ) from exc
 
     client = OpenAI(api_key=api_key, base_url=base_url)
     response = client.chat.completions.create(
@@ -220,7 +272,13 @@ def _call_openai(
 
 
 def _call_gemini(system_prompt: str, user_prompt: str, model: str) -> str:
-    from google import genai
+    try:
+        from google import genai
+    except ImportError as exc:
+        raise RuntimeError(
+            "Gemini support requires the optional extra: "
+            'pip install "git-blame-poet[gemini]"'
+        ) from exc
 
     client = genai.Client()
     response = client.models.generate_content(
