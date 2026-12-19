@@ -1,100 +1,24 @@
-# 🎭 git-blame-poet
+<p align="center">
+  <img src="docs/logo.svg" width="560" alt="git-blame-poet — Dramatic literature from git history" />
+</p>
 
-Turn any file's `git blame` into a dramatic literary narrative using AI.
+Turn any local file, piped `git blame`, or public GitHub URL into dramatic literature — locally in your browser or terminal with zero API keys.
 
-## Install
+- **Web app (`web/`)** — runs 100% in-browser via Chrome Built-in AI (Gemini Nano) or WebLLM over WebGPU (`Gemma 3 1B`, `Hermes 3 3B`, `Gemma 4 E2B`). Auto-deploys to GitHub Pages.
+- **CLI (`gbp`)** — runs locally with [Ollama](https://ollama.com) (`gemma4`) by default, with optional `gemini` and `openai` extras.
+- **Styles** — `shakespeare`, `ramsay`, `nature`, `truecrime`, `sports`, `haiku`, or any custom persona string.
 
 ```bash
-pipx install git-blame-poet
-# or
-pip install git-blame-poet
-```
-
-## Setup
-
-Set your API key for the provider you want to use.
-
-**Google Gemini** (default):
-```bash
-export GOOGLE_API_KEY=...
-```
-
-**OpenAI**:
-```bash
-export OPENAI_API_KEY=sk-...
-```
-
-**Ollama** (free & 100% local — no API key needed):
-```bash
+pip install -e .
+# Start Ollama (desktop app or `ollama serve` in another terminal), then:
 ollama pull gemma4
-```
 
-## Usage
-
-Both `git-blame-poet` and the shorter `gbp` command are installed. `gbp` is the recommended shortcut:
-
-```bash
-# Shakespearean tragedy (default style, Gemini provider)
 gbp src/main.py
-
-# Film noir detective story
-gbp -s noir app/routes.py
-
-# Epic fantasy quest using OpenAI
-gbp -s epic -p openai lib/database.rb
-
-# Horror story about legacy code at a specific revision
-gbp -s horror --revision main utils/auth.py
-
-# Use a specific model
-gbp -p openai -m gpt-4o app/routes.py
-
-# Pipe existing blame output
-git blame src/index.ts | gbp
-
-# Free & offline via local Ollama
-gbp -p ollama src/main.py
-
-# Plain text output (no colors)
-gbp --raw src/main.py
+gbp -s ramsay https://github.com/owner/repo/blob/main/file.py
+gbp -s "Norwegian football commentator" src/main.py
+git blame src/index.ts | gbp --raw
 ```
 
-## Styles
+Preview the web app locally: `python3 -m http.server 8000 -d web`
 
-| Style         | Vibe                              |
-|---------------|-----------------------------------|
-| `shakespeare` | 🎭 Iambic pentameter tragedy      |
-| `noir`        | 🕵️ Hard-boiled detective case     |
-| `soap`        | 📺 Melodramatic soap opera        |
-| `epic`        | ⚔️ Tolkien-esque fantasy quest    |
-| `nature`      | 🐧 Attenborough nature documentary|
-| `horror`      | 👻 Haunted codebase horror story  |
-
-List all styles: `gbp --list-styles`
-
-## Providers
-
-| Provider | Flag            | Default model      | Auth / Env var                |
-|----------|-----------------|--------------------|-------------------------------|
-| `gemini` | `-p gemini`     | `gemini-3.8-flash` | `GOOGLE_API_KEY`              |
-| `openai` | `-p openai`     | `gpt-5.4-mini`     | `OPENAI_API_KEY`              |
-| `ollama` | `-p ollama`     | `gemma4`           | None (optional `OLLAMA_HOST`) |
-
-Default provider is **Gemini**.
-
-## Options
-
-```
--s, --style     Narrative style (default: shakespeare)
--r, --revision  Git revision to blame against
--p, --provider  LLM provider: gemini, openai, or ollama (default: gemini)
--m, --model     Model override (defaults to provider's recommended model)
---list-styles   Show available styles
---raw           Plain text output
---version       Show version and exit
--h, --help      Show help
-```
-
-## License
-
-MIT
+Optional cloud providers: `pip install -e ".[gemini]"` (`GOOGLE_API_KEY`) or `pip install -e ".[openai]"` (`OPENAI_API_KEY`). Run `gbp --help` for all options.

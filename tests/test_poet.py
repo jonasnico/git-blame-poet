@@ -1,5 +1,7 @@
 """Tests for the dramatic narrative engine."""
 
+import io
+import json
 from unittest.mock import patch
 
 import pytest
@@ -76,18 +78,41 @@ def test_dramatize_unknown_provider_raises():
         dramatize(blame, provider="invalid")
 
 
-def test_dramatize_ollama_uses_local_base_url(monkeypatch):
-    monkeypatch.setenv("OLLAMA_HOST", "localhost:11434")
+def test_dramatize_custom_style_builds_custom_instruction():
     blame = BlameResult(
         "a.py", [BlameLine("a1b2c3d4", "Alice", "2026-01-01", 1, "x = 1")]
     )
     with patch(
-        "git_blame_poet.poet._call_openai", return_value="Local drama."
+        "git_blame_poet.poet._call_ollama", return_value="Raw! It's raw!"
     ) as mock_call:
+        out = dramatize(blame, style="Gordon Ramsay", provider="ollama")
+
+    assert out == "Raw! It's raw!"
+    system_prompt = mock_call.call_args[0][0]
+    assert "Gordon Ramsay" in system_prompt
+
+
+def test_dramatize_ollama_uses_local_http(monkeypatch):
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    blame = BlameResult(
+        "a.py", [BlameLine("a1b2c3d4", "Alice", "2026-01-01", 1, "x = 1")]
+    )
+    fake_body = json.dumps(
+        {"choices": [{"message": {"content": "Local drama."}}]}
+    ).encode("utf-8")
+    captured = {}
+
+    def fake_urlopen(req, timeout=None):
+        captured["url"] = req.full_url
+        captured["payload"] = json.loads(req.data.decode("utf-8"))
+        return io.BytesIO(fake_body)
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
         out = dramatize(blame, provider="ollama")
 
     assert out == "Local drama."
-    args, kwargs = mock_call.call_args
-    assert args[2] == "gemma4"
-    assert kwargs["api_key"] == "ollama"
-    assert kwargs["base_url"] == "http://localhost:11434/v1"
+    assert captured["url"] == "http://localhost:11434/v1/chat/completions"
+    assert captured["payload"]["model"] == "gemma4"
+    assert len(captured["payload"]["messages"]) == 2
+    assert captured["payload"]["messages"][0]["role"] == "system"
+    assert "a.py" in captured["payload"]["messages"][1]["content"]

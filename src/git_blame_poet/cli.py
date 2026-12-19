@@ -11,12 +11,14 @@ from rich.text import Text
 
 from git_blame_poet import __version__
 from git_blame_poet.blame_parser import BlameError, parse_blame_text, run_git_blame
+from git_blame_poet.github_blame import fetch_github_blame, is_github_url
 from git_blame_poet.poet import (
     DEFAULT_PROVIDER,
     DEFAULT_STYLE,
     PROVIDERS,
     STYLES,
     dramatize,
+    resolve_style,
 )
 
 console = Console()
@@ -62,13 +64,13 @@ def _is_auth_error(error_msg: str) -> bool:
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(version=__version__, prog_name="git-blame-poet")
-@click.argument("file", required=False)
+@click.argument("file", required=False, metavar="[FILE_OR_GITHUB_URL]")
 @click.option(
     "-s",
     "--style",
-    type=click.Choice(list(STYLES.keys()), case_sensitive=False),
+    type=str,
     default=DEFAULT_STYLE,
-    help="Dramatic narrative style.",
+    help="Preset style (see --list-styles) or any custom voice description.",
     show_default=True,
 )
 @click.option(
@@ -97,6 +99,11 @@ def _is_auth_error(error_msg: str) -> bool:
     help="List available narrative styles and exit.",
 )
 @click.option(
+    "--allow-private-cloud",
+    is_flag=True,
+    help="Allow sending a private GitHub repository to a cloud LLM provider.",
+)
+@click.option(
     "--raw",
     is_flag=True,
     help="Print the narrative as plain text (no Rich formatting).",
@@ -108,6 +115,7 @@ def main(
     provider: str,
     model: str | None,
     list_styles: bool,
+    allow_private_cloud: bool,
     raw: bool,
 ) -> None:
     """🎭 git-blame-poet — because every line of code has a story.
@@ -144,7 +152,10 @@ def main(
             raise SystemExit(1)
     else:
         try:
-            blame = run_git_blame(file, revision=revision)
+            if is_github_url(file):
+                blame = fetch_github_blame(file, revision=revision)
+            else:
+                blame = run_git_blame(file, revision=revision)
         except BlameError as exc:
             err_console.print(f"[red]Error:[/red] {exc}")
             raise SystemExit(1)
@@ -152,7 +163,16 @@ def main(
             err_console.print(f"[red]No blame data for '{file}'.[/red]")
             raise SystemExit(1)
 
-    style_cfg = STYLES[style]
+    if blame.is_private and provider != "ollama" and not allow_private_cloud:
+        err_console.print(
+            f"[red]Refusing to send a private GitHub repository to cloud provider "
+            f"'{provider}'.[/red]\n"
+            "[dim]Use local Ollama (-p ollama) or pass --allow-private-cloud "
+            "to opt in.[/dim]"
+        )
+        raise SystemExit(1)
+
+    style_label, _ = resolve_style(style)
     provider_cfg = PROVIDERS[provider]
     display_model = model or provider_cfg["default_model"]
 
@@ -161,7 +181,7 @@ def main(
         muse = f"{provider_cfg['label']}: {display_model}"
         console.print(
             f"[dim]Consulting the muse ({muse})...[/dim]\n"
-            f"[dim]Style: {style_cfg['label']}[/dim]\n"
+            f"[dim]Style: {style_label}[/dim]\n"
             f"[dim]{blame.summary()} in [cyan]{blame.file_path}[/cyan][/dim]\n"
         )
 
@@ -189,13 +209,9 @@ def main(
     else:
         panel = Panel(
             narrative,
-            title=f"{style_cfg['label']}",
+            title=f"{style_label}",
             subtitle=f"[dim]{blame.file_path}[/dim]",
             border_style="magenta",
             padding=(1, 2),
         )
         console.print(panel)
-        console.print(
-            '\n[dim italic]"In the beginning was the commit, '
-            'and the commit was with git."[/dim italic]\n'
-        )

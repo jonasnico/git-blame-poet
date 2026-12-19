@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>git-blame-poet — Literary Narratives from Git History</title>
+    <meta
+      name="description"
+      content="Turn any GitHub file or git blame output into dramatic literature using a local in-browser model."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23171614'/><text x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='18' fill='%23F7F5F0'>g</text></svg>"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; form-action 'none'; script-src 'self' https://esm.run https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.huggingface.co https://*.hf.co; worker-src 'self' blob:;"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a href="./" class="brand">
+          <span class="brand-mark" aria-hidden="true">gbp</span>
+          <span class="brand-name">git-blame-poet</span>
+        </a>
+        <div class="topbar-meta">
+          <span class="runtime-badge" id="runtime-badge">Local browser AI</span>
+          <a
+            href="https://github.com/jonasnico/git-blame-poet"
+            target="_blank"
+            rel="noreferrer"
+            class="topbar-link"
+          >
+            CLI &amp; Source
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="inspector" aria-label="Composition controls">
+        <div class="inspector-intro">
+          <h1>Dramatize your git history</h1>
+          <p>
+            Point at any public GitHub file. Runs locally in your browser with
+            no API keys. Use the CLI (<code>gbp</code>) for private or local
+            repos.
+          </p>
+        </div>
+
+        <form id="poet-form" novalidate>
+          <div class="field">
+            <div class="field-row">
+              <label for="github-url">Public GitHub file URL</label>
+              <button type="button" id="try-example" class="text-btn">
+                Load example
+              </button>
+            </div>
+            <input
+              id="github-url"
+              type="url"
+              placeholder="https://github.com/owner/repo/blob/main/file.py"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+
+          <fieldset class="style-fieldset">
+            <legend>Literary register</legend>
+            <div class="style-list" id="style-grid"></div>
+            <div id="custom-style-wrap" class="custom-style-wrap" hidden>
+              <label for="custom-style-input">Custom voice or persona</label>
+              <input
+                id="custom-style-input"
+                type="text"
+                placeholder="e.g. Gordon Ramsay, Norwegian football commentator, dry HR memo"
+                autocomplete="off"
+              />
+            </div>
+          </fieldset>
+
+          <div class="field">
+            <label for="model-select">Local model</label>
+            <select id="model-select"></select>
+          </div>
+
+          <div class="actions">
+            <button type="submit" id="generate-btn" class="primary-btn">
+              Compose drama
+            </button>
+            <button type="button" id="cancel-btn" class="secondary-btn" hidden>
+              Cancel
+            </button>
+          </div>
+        </form>
+
+        <p id="error-banner" class="error-banner" role="alert" hidden></p>
+      </aside>
+
+      <section class="folio-stage" aria-label="Reading folio">
+        <article class="folio" id="output-card">
+          <header class="folio-header">
+            <div class="folio-heading">
+              <p class="folio-kicker" id="output-kicker">Sample folio</p>
+              <h2 id="output-title">Shakespearean Tragedy</h2>
+              <p id="output-meta" class="folio-meta">
+                jonasnico/git-blame-poet/src/git_blame_poet/poet.py &middot; 6 styles &middot; local inference
+              </p>
+            </div>
+
+            <span class="copy">
+              <button
+                type="button"
+                class="copy-button"
+                command="--copy"
+                commandfor="narrative-output"
+                aria-label="Copy generated narrative"
+              >
+                <svg
+                  class="icon-copy"
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <rect x="9" y="9" width="13" height="13" rx="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+                <svg
+                  class="icon-check"
+                  viewBox="0 0 24 24"
+                  width="15"
+                  height="15"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2.2"
+                  aria-hidden="true"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </button>
+              <span class="tip" role="status"></span>
+            </span>
+          </header>
+
+          <div id="progress-area" class="progress-area" hidden>
+            <div class="progress-top">
+              <label for="model-progress" id="progress-label">Preparing model…</label>
+              <span id="progress-elapsed" class="progress-elapsed">0.0s</span>
+            </div>
+            <progress id="model-progress" max="100"></progress>
+            <p id="progress-detail" class="progress-detail" role="status"></p>
+          </div>
+
+          <div id="composing-skeleton" class="composing-skeleton" hidden aria-hidden="true">
+            <span class="skel-line w-85"></span>
+            <span class="skel-line w-95"></span>
+            <span class="skel-line w-70"></span>
+            <span class="skel-line w-90"></span>
+            <span class="skel-line w-60"></span>
+          </div>
+
+          <div id="narrative-output" class="narrative" aria-live="polite">Act I. Scene I. A Repository at Midnight.
+
+Enter JONAS, bearing a freshly minted commit hash (e21760a) and a cup of cold coffee.
+
+JONAS
+Two providers, both alike in dignity,
+In fair pyproject, where we lay our scene.
+From ancient blame breaks forth new poetry,
+Where local weights keep API bills clean.
+
+Yet hark! What light through yonder diff doth break?
+It is the linter, and ruff is the sun!
+Arise, fair tests, and slay the silent break,
+Till twenty-nine green checks declare it done.
+
+[Exeunt, pursued by technical debt.]</div>
+
+          <footer class="folio-footer">
+            <span>Inference runs locally &middot; Public GitHub repos only &middot; Model files download from Hugging Face on first run.</span>
+          </footer>
+        </article>
+      </section>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
